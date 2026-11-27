@@ -7,10 +7,21 @@
 
   <!-- Tailwind CSS (CDN) -->
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    // 以 Tailwind 設定註冊 flash 動畫，讓 animate-flash 由 Tailwind 產生（避免自訂 CSS 未生效）
+    tailwind.config = {
+      theme: {
+        extend: {
+          keyframes: { flash: { '0%, 100%': { opacity: '1' }, '50%': { opacity: '0.3' } } },
+          animation: { flash: 'flash 3s ease-in-out infinite' },
+        },
+      },
+    };
+  </script>
   <!-- Alpine.js (CDN) -->
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
   <!-- Phosphor Icons (CDN) -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/regular/style.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/duotone/style.css" />
   <!-- Favicon -->
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
 
@@ -22,19 +33,28 @@
   <div class="max-w-4xl mx-auto px-3 py-3">
     <!-- 導航 -->
     <nav class="mb-2 flex flex-wrap gap-2 text-xs font-medium">
-      <span class="rounded-lg px-2.5 py-1 bg-blue-600 text-white inline-flex items-center gap-1"><i class="ph ph-house"></i> 我的路線</span>
-      <a href="search.html" class="rounded-lg px-2.5 py-1 bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1"><i class="ph ph-magnifying-glass"></i> 巴士站查詢</a>
-      <a href="eta.html" class="rounded-lg px-2.5 py-1 bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1"><i class="ph ph-clock"></i> 實時到站</a>
+      <span class="rounded-lg px-2.5 py-1 bg-blue-600 text-white inline-flex items-center gap-1"><i class="ph-duotone ph-house"></i> 我的路線</span>
+      <a href="search.html" class="rounded-lg px-2.5 py-1 bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1"><i class="ph-duotone ph-magnifying-glass"></i> 巴士站查詢</a>
     </nav>
 
-
+    <!-- Header（標題與說明留在頁頂） -->
+    <header class="mb-2">
+      <h1 class="text-lg font-bold text-slate-900 flex items-center gap-1.5">
+        <i class="ph-duotone ph-star text-blue-600"></i> 我的路線
+      </h1>
+      <p class="mt-1 text-xs text-slate-500 leading-relaxed">
+        你收藏的巴士路線，分成 <b class="text-slate-700">上班</b>、<b class="text-slate-700">回家</b>、<b class="text-slate-700">外出</b>、<b class="text-slate-700">其它</b> 四個分類，每條顯示接下來 <b class="text-slate-700">3 班</b> 的實時到站時間（九巴 KMB）。
+        <span class="mx-1">·</span>
+        到 <a href="search.html" class="text-blue-600 underline inline-flex items-center gap-1"><i class="ph-duotone ph-bus"></i> 巴士站查詢</a> 搜尋車站，並在路線 popup 中選分類、設定上車／落車站加入；分類同樣在 popup 中切換，移除請按該路線的 <b class="text-slate-700">✕</b>。
+      </p>
+    </header>
 
     <!-- Status bar -->
     <div class="mb-2 rounded-lg border px-2.5 py-1 text-xs shadow-sm"
+         role="status" aria-live="polite"
          :class="{
            'bg-amber-50 border-amber-200 text-amber-700': status === 'loading',
-           'bg-green-50 border-green-200 text-green-700': status === 'ready',
-           'bg-red-50 border-red-200 text-red-700': status === 'error'
+           'bg-green-50 border-green-200 text-green-700': status === 'ready'
          }">
       <template x-if="status === 'loading'">
         <p class="flex items-center gap-2">
@@ -44,29 +64,40 @@
       </template>
       <template x-if="status === 'ready'">
         <p>
-          <i class="ph ph-check-circle"></i> 已載入 <b x-text="selection.length"></b> 條路線。
-          <span class="text-slate-400">
+          <i class="ph-duotone ph-check-circle"></i> 已載入 <b x-text="selection.length"></b> 條路線。
+          <span class="text-slate-500">
             資料時間 <span x-text="updatedAt"></span> ·
             <button @click="refreshSel()" :disabled="selRefreshing" class="text-blue-600 underline">
               <span x-text="selRefreshing ? '更新中…' : '重新整理'"></span>
-            </button>
+            </button> ·
+            <button @click="toggleAi()"
+                    :title="aiEnabled ? '關閉 AI 通勤摘要（減少 Workers AI 用量）' : '開啟 AI 通勤摘要'"
+                    class="text-blue-600 underline"
+                    x-text="aiEnabled ? 'AI 摘要：開' : 'AI 摘要：關'"></button>
           </span>
         </p>
       </template>
-      <template x-if="status === 'error'">
-        <p class="inline-flex items-center gap-1"><i class="ph ph-warning"></i><span x-text="error"></span></p>
-      </template>
     </div>
+
+    <!-- AI 通勤摘要：1 次呼叫總結當前分類（上班／回家／外出／其它）的到站狀況；失敗時顯示簡短原因 -->
+    <template x-if="status === 'ready' && selection.length && aiEnabled && (summary.loading || summary.text || summary.error)">
+      <div class="mb-2 flex items-start gap-2 rounded-lg border px-2.5 py-1.5 text-xs leading-snug shadow-sm"
+           aria-live="polite"
+           :class="summary.error ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-indigo-200 bg-indigo-50 text-indigo-800'">
+        <i class="ph-duotone mt-0.5 shrink-0" :class="summary.error ? 'ph-warning-circle' : 'ph-sparkle'"></i>
+        <p x-text="summary.error ? ('AI 摘要失敗：' + summary.error) : (summary.loading ? 'AI 通勤摘要中…' : summary.text)"></p>
+      </div>
+    </template>
 
     <!-- 沒有路線時的空狀態 -->
     <template x-if="status === 'ready' && selection.length === 0">
       <div class="bg-white rounded-xl shadow p-6 text-center">
-        <p class="text-4xl mb-2 flex justify-center text-blue-600"><i class="ph ph-bus"></i></p>
+        <p class="text-4xl mb-2 flex justify-center text-blue-600"><i class="ph-duotone ph-bus"></i></p>
         <h2 class="text-base font-semibold text-slate-700 mb-1">你還沒有收藏任何路線</h2>
-        <p class="text-xs text-slate-500 mb-4">到巴士站查詢搜尋車站，點擊路線並選「上班／回家」即可在此追蹤它的實時到站。</p>
+        <p class="text-xs text-slate-500 mb-4">到巴士站查詢搜尋車站，點擊路線、選分類並設定上車／落車站，即可在此追蹤它的實時到站。</p>
         <a href="search.html"
            class="inline-block rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 font-medium text-sm">
-          <i class="ph ph-bus"></i> 前往巴士站查詢
+          <i class="ph-duotone ph-bus"></i> 前往巴士站查詢
         </a>
       </div>
     </template>
@@ -75,16 +106,16 @@
     <template x-if="status === 'ready' && selection.length">
       <!-- 內容容器（單一根，供 x-if 呈現） -->
       <div class="flex flex-col gap-2">
-        <!-- tabs：一次只顯示一個分類（上班／回家），減少捲動 -->
+        <!-- tabs：一次只顯示一個分類（上班／回家／外出／其它），減少捲動 -->
         <div class="grid grid-cols-2 gap-2">
         <template x-for="g in GROUPS" :key="g.id">
           <button type="button"
-                  @click="activeGroup = g.id"
+                  @click="activeGroup = g.id; refreshSummary()"
                   :class="activeGroup === g.id
-                        ? (g.color === 'emerald' ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-blue-600 border-blue-600 text-white')
+                        ? tabActiveCls(g.color)
                         : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'"
                   class="flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-sm font-bold">
-            <i :class="g.icon" class="ph"></i>
+            <i :class="g.icon" class="ph-duotone"></i>
             <span x-text="g.label"></span>
             <span class="text-xs font-medium opacity-80" x-text="'(' + groupCount(g.id) + ')'"></span>
           </button>
@@ -96,7 +127,7 @@
         <section>
 
             <template x-if="activeSection.groups.length === 0">
-              <div class="bg-white rounded-xl shadow p-3 text-center text-xs text-slate-400">
+              <div class="bg-white rounded-xl shadow p-3 text-center text-xs text-slate-500">
                 尚無 <b x-text="activeSection.label"></b> 路線。到<a href="search.html" class="text-blue-600 underline mx-1">巴士站查詢</a>搜尋車站後選「<span x-text="activeSection.label"></span>」加入。
               </div>
             </template>
@@ -105,32 +136,58 @@
               <div class="grid gap-2 md:grid-cols-2">
                 <template x-for="grp in activeSection.groups" :key="activeSection.gid + '-g' + grp.stop">
                   <div class="bg-white rounded-lg shadow-sm p-2 border-l-4"
-                       :class="activeSection.color === 'emerald' ? 'border-emerald-500' : 'border-blue-500'">
+                       :class="sectionBorder(activeSection.color)">
                     <div class="flex items-baseline gap-1.5 min-w-0">
                       <p class="text-sm font-semibold text-slate-900 inline-flex items-center gap-1 min-w-0">
-                        <i class="ph ph-map-pin text-blue-600 shrink-0"></i><span class="truncate" x-text="grp.stopName"></span>
+                        <i class="ph-duotone ph-map-pin text-blue-600 shrink-0"></i><span class="truncate" x-text="grp.stopName"></span>
                       </p>
-                      <p class="text-[10px] text-slate-400 font-mono shrink-0" x-text="grp.stop"></p>
                     </div>
 
                     <div class="mt-1.5 flex flex-col gap-1">
                       <template x-for="it in grp.items" :key="it.key">
-                        <div class="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1">
+                        <div @click="openSeq(it)"
+                             @keydown="keyActivate($event, () => openSeq(it))"
+                             role="button" tabindex="0"
+                             title="查看完整站序（Enter／空白鍵亦可）"
+                             class="cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 hover:border-blue-300 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                             :class="it.key === fastestKey ? 'animate-flash' : ''">
                           <div class="flex items-start justify-between gap-2">
                             <p class="text-sm font-bold text-slate-900 flex items-center gap-1.5 min-w-0">
-                              <i class="ph ph-bus text-blue-600 shrink-0"></i>
+                              <i class="ph-duotone ph-bus text-blue-600 shrink-0"></i>
                               <span x-text="it.route"></span>
                               <span class="text-[11px] font-medium text-slate-500 truncate" x-text="'往 ' + it.dest_tc"></span>
+                              <span class="shrink-0 text-[11px] font-semibold text-slate-600" x-text="fareText(it.route)"></span>
                             </p>
-                            <button @click="removeItem(it)" :disabled="selRefreshing"
-                                    class="shrink-0 rounded border border-slate-200 bg-white hover:bg-red-100 text-slate-400 hover:text-red-600 text-[11px] px-1 py-0.5"
+                            <button @click.stop="removeItem(it)" :disabled="selRefreshing"
+                                    class="shrink-0 rounded border border-slate-200 bg-white hover:bg-red-100 text-slate-500 hover:text-red-600 text-[11px] px-1 py-0.5"
                                     title="移除此路線">
-                              <i class="ph ph-x text-xs"></i>
+                              <i class="ph-duotone ph-x text-xs"></i>
                             </button>
                           </div>
 
+                          <!-- 上車 → 落車 與相隔站數（在站序 popup 內設定） -->
+                          <div class="mt-0.5 text-[11px] text-slate-500">
+                            <template x-if="!it.destStop">
+                              <button type="button" @click.stop="openSeq(it)" class="text-blue-600 underline">
+                                落車站：未設定（點此設定）
+                              </button>
+                            </template>
+                            <template x-if="it.destStop">
+                              <span class="inline-flex items-center gap-1 flex-wrap">
+                                <span x-text="it.stopName"></span>
+                                <i class="ph-duotone ph-arrow-right text-slate-500"></i>
+                                <span class="font-medium text-slate-700" x-text="it.destStopName"></span>
+                                <template x-if="hopCount(it) !== null">
+                                  <span>· 相隔 <b x-text="hopCount(it)"></b> 站</span>
+                                </template>
+                                <button type="button" @click.stop="openSeq(it)" class="text-blue-600 underline" title="更改上車／落車站">更改</button>
+                                <button type="button" @click.stop="clearDestStop(it)" class="text-slate-500 hover:text-red-600" title="清除落車站"><i class="ph-duotone ph-x"></i></button>
+                              </span>
+                            </template>
+                          </div>
+
                           <div class="mt-0.5" x-show="it.loading">
-                            <p class="text-[11px] text-slate-400">⏳ 查詢實時到站中…</p>
+                            <p class="text-[11px] text-slate-500">⏳ 查詢實時到站中…</p>
                           </div>
                           <div class="mt-0.5" x-show="it.error && !it.loading">
                             <p class="text-[11px] text-amber-600" x-text="it.error"></p>
@@ -170,20 +227,98 @@
         </template>
       </div>
     </template>
-	
-    <!-- Footer -->
-	<div>
-    <header class="mt-3 mb-1">
-      <h1 class="text-lg font-bold text-slate-900 flex items-center gap-1.5">
-        <i class="ph ph-star-fill text-blue-600"></i> 我的路線
-      </h1>
-      <p class="mt-1 text-xs text-slate-500 leading-relaxed">
-        你收藏的巴士路線，分成 <b class="text-slate-700">上班</b> 與 <b class="text-slate-700">回家</b> 兩個分類，每條顯示接下來 <b class="text-slate-700">3 班</b> 的實時到站時間（九巴 KMB）。
-        <span class="mx-1">·</span>
-        到 <a href="search.html" class="text-blue-600 underline inline-flex items-center gap-1"><i class="ph ph-bus"></i> 巴士站查詢</a> 搜尋車站並在路線 popup 中選「上班／回家」加入；分類同樣在 popup 中切換，移除請按該路線的 <b class="text-slate-700">✕</b>。
-      </p>
-    </header>	
-	</div>	
+    <!-- Footer（AI 模型與資料來源） -->
+    <p class="mt-3 text-[11px] text-slate-500">
+      AI 模型 <span class="font-mono" x-text="aiModel || '（未使用）'"></span>
+      <span class="mx-1">·</span>
+      資料來源 <a href="https://data.gov.hk/" target="_blank" rel="noopener" class="text-blue-600 underline">data.gov.hk</a>（九巴 KMB）
+    </p>
+  </div>
+
+  <!-- 完整站序 popup（點路線列後彈出；可設定上車／落車站） -->
+  <div x-show="seq.show"
+       x-cloak
+       class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+       @click.self="hideSeq()"
+       @keydown.escape.window="hideSeq()"
+       @keydown.tab="trapTab($event, $refs.seqDialog)">
+    <div x-ref="seqDialog" tabindex="-1" role="dialog" aria-modal="true"
+         :aria-label="'路線 ' + (seq.route || '') + ' 往 ' + (seq.dest_tc || '') + ' 站序'"
+         class="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-slate-900 text-slate-100 text-sm shadow-2xl border border-slate-700 outline-none">
+      <div class="px-3 py-2 border-b border-slate-700 bg-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <span class="font-semibold flex items-center gap-2 min-w-0">
+          <span class="inline-block rounded bg-blue-300 text-blue-900 px-2 py-0.5 font-bold text-xs inline-flex items-center gap-1 shrink-0"><i class="ph-duotone ph-bus"></i> <span x-text="seq.route"></span></span>
+          <span class="text-slate-300 text-sm truncate" x-text="'往 ' + seq.dest_tc"></span>
+        </span>
+        <button @click="hideSeq()" class="shrink-0 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-1 text-xs inline-flex items-center gap-1"><i class="ph-duotone ph-x text-sm"></i> 關閉</button>
+      </div>
+      <!-- 分類按鈕獨立一行（與巴士站查詢的 popup 一致）；先選分類，再點下方站設定上車／落車 -->
+      <div class="px-3 py-2 border-b border-slate-700 bg-slate-800/60 shrink-0 flex flex-wrap gap-1.5">
+        <template x-for="g in GROUPS" :key="g.id">
+          <button @click="seq.group = g.id"
+                  :class="seq.group === g.id
+                            ? 'bg-blue-600 text-white ring-2 ring-blue-300'
+                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-600'"
+                  class="rounded-lg px-2.5 py-1 text-xs font-medium transition inline-flex items-center gap-1">
+            <i :class="g.icon" class="ph-duotone"></i>
+            <span x-text="g.label"></span>
+          </button>
+        </template>
+      </div>
+      <!-- 設定上車／落車站：先點要改的那一格，再點下方站 -->
+      <div class="px-3 py-2 border-b border-slate-700 shrink-0 flex items-center gap-2 text-xs">
+        <button type="button" @click="seq.target = 'from'"
+                :class="seq.target === 'from' ? 'ring-2 ring-blue-400 bg-slate-700' : 'bg-slate-800'"
+                class="flex-1 min-w-0 rounded-lg px-2 py-1 text-left transition">
+          <span class="block text-[10px] text-slate-400">上車站</span>
+          <span class="block truncate" :class="seq.pickFrom ? 'text-slate-100' : 'text-slate-500'"
+                x-text="seq.pickFrom ? seq.pickFrom.name_tc : '（點下方站設定）'"></span>
+        </button>
+        <i class="ph-duotone ph-arrow-right text-slate-500 shrink-0"></i>
+        <button type="button" @click="seq.target = 'to'"
+                :class="seq.target === 'to' ? 'ring-2 ring-emerald-400 bg-slate-700' : 'bg-slate-800'"
+                class="flex-1 min-w-0 rounded-lg px-2 py-1 text-left transition">
+          <span class="block text-[10px] text-slate-400">落車站</span>
+          <span class="block truncate" :class="seq.pickTo ? 'text-slate-100' : 'text-slate-500'"
+                x-text="seq.pickTo ? seq.pickTo.name_tc : '（點下方站設定）'"></span>
+        </button>
+      </div>
+      <div class="px-3 py-1.5 border-b border-slate-700 text-xs text-slate-400 shrink-0" x-show="seq.loading">
+        ⏳ 載入完整路線…
+      </div>
+      <div class="px-3 py-1.5 border-b border-slate-700 text-xs text-red-300 shrink-0" x-show="seq.error && !seq.loading" x-text="seq.error"></div>
+      <div x-show="!seq.loading && !seq.error" class="overflow-y-auto px-3 py-2">
+        <template x-if="!seq.variants || seq.variants.length === 0">
+          <p class="text-slate-400">（無途經站資料）</p>
+        </template>
+        <template x-for="(v, vi) in seq.variants" :key="'v' + (v.service_type || '') + vi">
+          <div>
+            <p class="text-xs text-amber-300 font-semibold mb-1"
+               x-show="seq.variants.length > 1"
+               x-text="'服務類型 ' + v.service_type + '（' + v.stops.length + ' 個站）'"></p>
+            <ol class="list-none space-y-0.5">
+              <template x-for="(p, pi) in v.stops" :key="'s' + (v.service_type || '') + pi">
+                <li>
+                  <button type="button" @click="pickSeqStop(p)"
+                          class="w-full text-left flex items-center gap-2 rounded px-1 py-0.5 hover:bg-slate-700/60 transition">
+                    <span class="shrink-0 w-6 text-right text-slate-500 tabular-nums" x-text="p.seq"></span>
+                    <span class="text-slate-100" x-text="p.name_tc"></span>
+                    <span class="ml-auto shrink-0 flex items-center gap-2">
+                      <template x-if="seq.pickFrom && p.stop === seq.pickFrom.stop">
+                        <span class="text-[10px] font-bold text-blue-300 inline-flex items-center gap-0.5"><i class="ph-duotone ph-arrow-up"></i>上車</span>
+                      </template>
+                      <template x-if="seq.pickTo && p.stop === seq.pickTo.stop">
+                        <span class="text-[10px] font-bold text-emerald-300 inline-flex items-center gap-0.5"><i class="ph-duotone ph-flag"></i>落車</span>
+                      </template>
+                    </span>
+                  </button>
+                </li>
+              </template>
+            </ol>
+          </div>
+        </template>
+      </div>
+    </div>
   </div>
 
   <script src="app.js"></script>
@@ -191,47 +326,50 @@
     function myRoutes() {
       return Object.assign({
         status: 'idle',
-        error: '',
         updatedAt: '',
         selection: [],
         selRefreshing: false,
+        aiModel: '',         // 最近一次 AI 摘要實際使用的模型（由 /api/ai 回應帶回）
+        routeFares: null,    // 車號 -> 票價（data/route_fares.json；抓不到時為 {}）
+        // 完整站序 popup（點路線列開啟；資料延遲載入 data/routes_full.json）
+        seq: { show: false, key: '', route: '', bound: '', dest_tc: '', stop: '', loading: false, error: '', variants: [], target: 'from', pickFrom: null, pickTo: null, picks: 0, group: '' },
+        routesFull: null,    // 站序原始資料（首次開啟才抓）
+        // AI 通勤摘要：當前分類的全局到站總結（每次刷新只問一次）
+        summary: {},     // { loading, text }
+        summarySig: '',  // 上次摘要的簽名（分類 + 實際到站時刻）
         // 目前選中的分類 tab（tabs 一次只顯示一個分類）
         activeGroup: 'work',
-        // 分類群組
-        GROUPS: [
-          { id: 'work', label: '上班', icon: 'ph-briefcase', color: 'blue' },
-          { id: 'home', label: '回家', icon: 'ph-house', color: 'emerald' }
-        ],
-        // 依「群組 → 同一車站」分組：每個群組一區，區內每站一張卡片，站內列出該站所有已選路線
-        get groupSections() {
-          const sections = this.GROUPS.map(g => ({ gid: g.id, label: g.label, icon: g.icon, color: g.color, groups: [] }));
-          const byGroup = new Map();
+        // 目前分類的站分組：每站一張卡，站內按最早到站排序
+        get activeSection() {
+          const g = this.GROUPS.find(x => x.id === this.activeGroup) || this.GROUPS[0];
+          const byStop = new Map();
           for (const it of this.selection) {
-            const gid = (it.group === 'work' || it.group === 'home') ? it.group : 'work';
-            if (!byGroup.has(gid)) byGroup.set(gid, new Map());
-            const map = byGroup.get(gid);
-            if (!map.has(it.stop)) map.set(it.stop, { stop: it.stop, stopName: it.stopName, items: [] });
-            map.get(it.stop).items.push(it);
+            if (this.itemGid(it) !== g.id) continue;
+            if (!byStop.has(it.stop)) byStop.set(it.stop, { stop: it.stop, stopName: it.stopName, items: [] });
+            byStop.get(it.stop).items.push(it);
           }
-          for (const sec of sections) {
-            const map = byGroup.get(sec.gid);
-            if (!map) continue;
-            for (const grp of map.values()) {
-              grp.items.sort((a, b) => this.earliestMins(a) - this.earliestMins(b));
-              sec.groups.push(grp);
-            }
-          }
-          return sections;
+          const groups = [...byStop.values()];
+          for (const grp of groups) grp.items.sort((a, b) => this.earliestMins(a) - this.earliestMins(b));
+          return { gid: g.id, label: g.label, icon: g.icon, color: g.color, groups };
         },
 
-        // 目前選中分類的 section（單一區，供 tabs 一次只顯示一個分類）
-        get activeSection() {
-          return (this.groupSections || []).find(s => s.gid === this.activeGroup) || null;
+        // AI 摘要推薦「最快」的那條：目前分類中最早會到站的路線；無則 null（供 flash 只閃該車號）
+        get fastestKey() {
+          const gid = this.activeGid();
+          let best = null, bestMins = Infinity;
+          for (const it of this.selection) {
+            if (this.itemGid(it) !== gid) continue;
+            const arr = this.arrivingEtas(it);
+            if (!arr.length) continue;
+            const m = Math.min(...arr.map(e => e.mins));
+            if (m < bestMins) { bestMins = m; best = it.key; }
+          }
+          return best;
         },
 
         // 某分類收錄的路線總數（tabs 上的計數）
         groupCount(gid) {
-          return this.selection.filter(it => it.group === gid).length;
+          return this.selection.filter(it => this.itemGid(it) === gid).length;
         },
 
         // 該路線最早一班的到站分鐘數；無實時資料時視為無限大（排最後）
@@ -250,52 +388,286 @@
           return -1;
         },
 
+        // 只取「還會到站」的班次（mins >= 0）；已開出的不納入 AI 摘要
+        arrivingEtas(item) {
+          return (item.etas || []).filter(e => e.mins >= 0);
+        },
+
         async init() {
           this.status = 'loading';
           // 讀回收藏（localStorage），並於雲端/本機共用相同流程
           this.restoreSelection();
+          this.loadAiPref();
+          // 票價（小檔；抓不到就當作沒有資料，不影響其他功能）
+          try {
+            this.routeFares = await (await fetch('data/route_fares.json', { headers: { 'Accept': 'application/json' } })).json();
+          } catch (e) { this.routeFares = {}; }
+          // 有設定落車站才需要站序資料（算相隔站數）
+          if (this.selection.some(it => it.destStop)) this.ensureRoutesFull().catch(() => { this.routesFull = {}; });
           this.status = 'ready';
           if (this.selection.length) {
             await this.refreshSel();
           }
         },
 
-        async refreshOne(item) {
-          item.loading = true;
-          item.error = '';
+        // 把一個 /stop-eta 回應套到單一收藏（該站、該車號、該方向），取接下來 3 班
+        applyEtas(item, data, now) {
+          const list = (data || [])
+            .filter(e => e.route === item.route && e.dir === item.bound && (!e.co || e.co === 'KMB'))
+            .map(e => new Date(e.eta))
+            .filter(dt => !isNaN(dt))
+            .sort((a, b) => a - b);
+          item.etas = list.slice(0, 3).map(dt => ({
+            mins: Math.floor((dt - now) / 60000),
+            time: this.formatTime(dt)
+          }));
+          if (!item.etas.length) {
+            item.error = '目前沒有該路線的實時到站資料';
+          }
+        },
+
+        // 同一個站只打一次 /api/eta，回應餵給該站所有已收藏路線（之前逐條打，同站多線會重複請求）
+        async refreshStop(stop, items) {
+          items.forEach(it => { it.loading = true; it.error = ''; });
           try {
-            const d = await fetchJson(API_BASE + '/eta/' + encodeURIComponent(item.stop), 3);
+            const d = await fetchJson(API_BASE + '/eta/' + encodeURIComponent(stop), 3);
             const now = new Date();
-            const list = (d.data || [])
-              .filter(e => e.route === item.route && e.dir === item.bound && (!e.co || e.co === 'KMB'))
-              .map(e => new Date(e.eta))
-              .filter(dt => !isNaN(dt))
-              .sort((a, b) => a - b);
-            item.etas = list.slice(0, 3).map(dt => ({
-              mins: Math.floor((dt - now) / 60000),
-              time: this.formatTime(dt)
-            }));
-            if (!item.etas.length) {
-              item.error = '目前沒有該路線的實時到站資料';
-            }
+            items.forEach(it => this.applyEtas(it, d.data, now));
           } catch (e) {
-            item.error = '查詢失敗：' + e.message;
+            items.forEach(it => { it.etas = []; it.error = '查詢失敗：' + e.message; });
           } finally {
-            item.loading = false;
+            items.forEach(it => { it.loading = false; });
           }
         },
 
         async refreshSel() {
           this.selRefreshing = true;
-          await Promise.all(this.selection.map(it => this.refreshOne(it)));
+          // 按站分組：N 條收藏若集中在 M 個站，只需 M 次請求（之前是 N 次）
+          const byStop = new Map();
+          for (const it of this.selection) {
+            if (!byStop.has(it.stop)) byStop.set(it.stop, []);
+            byStop.get(it.stop).push(it);
+          }
+          const groups = Array.from(byStop.entries());
+          const CONCURRENCY = 4;   // 同時最多 4 個站，避免一次掃太多上游
+          for (let i = 0; i < groups.length; i += CONCURRENCY) {
+            await Promise.all(groups.slice(i, i + CONCURRENCY).map(([stop, items]) => this.refreshStop(stop, items)));
+          }
           this.selRefreshing = false;
           this.updatedAt = this.formatTime(new Date());
+          // AI 通勤摘要在背景跑，不阻塞實時到站的顯示
+          this.refreshSummary();
+        },
+
+        // ---- AI 通勤摘要（當前分類的全局到站總結；每次刷新只問一次） ----
+        async refreshSummary() {
+          if (!this.aiEnabled) { this.summary = {}; return; }
+          // 摘要只覆蓋「當前顯示的分類」，且只計「還有車會到站」的路線（已開出者不納入建議）
+          const gid = this.activeGid();
+          const items = this.selection.filter(it =>
+            (this.itemGid(it) === gid) && this.arrivingEtas(it).length);
+          if (!items.length) { this.summary = {}; this.summarySig = ''; return; }
+          const sig = gid + '|'
+            + items.map(it => it.stop + it.route + ':' + this.arrivingEtas(it).map(e => e.time).join(',')).join('|');
+          if (this.summarySig === sig && this.summary.text) return;   // 班次沒變就沿用
+          this.summarySig = sig;
+          this.summary = { loading: true, text: '' };
+          try {
+            const r = await this.askAi(this.summaryMessages(items, gid));
+            this.summary = { loading: false, text: r.text };
+            this.aiModel = this.shortModel(r.model);
+          } catch (e) {
+            this.summarySig = '';   // 下次重新整理仍可再試
+            if (e.status === 501) { // 伺服器沒配置 Workers AI：關掉開關，不再重複打
+              this.aiEnabled = false;
+              this.saveAiPref();
+              this.summary = {};
+            } else {
+              // 其餘失敗（如模型不可用／上游錯誤）保留原因供診斷；不影響實時到站
+              this.summary = { error: e.message || ('HTTP 錯誤') };
+            }
+          }
+        },
+
+        // 交給模型的仍是前端算好的數字，模型只負責總結的措辭
+        summaryMessages(items, gid) {
+          const g = this.GROUPS.find(x => x.id === gid);
+          const label = g ? g.label : '上班';
+          const lines = items.map(it => {
+            const eta = this.arrivingEtas(it).map(e => e.mins + ' 分鐘後（' + e.time + '）').join('、');
+            return '- ' + it.stopName + '，' + it.route + ' 往 ' + it.dest_tc + '：' + eta;
+          });
+          return [
+            {
+              role: 'system',
+              content: '你是香港九巴乘車助手。只能用使用者提供的數字，嚴禁編造時間、班次、路線或轉乘資訊。'
+                + '用繁體中文（香港用字）作答，不得出現簡體字，只輸出 1 至 2 句、70 字以內，不要 markdown、引號或 emoji。'
+            },
+            {
+              role: 'user',
+              content: '現在時間 ' + this.formatTime(new Date()) + '。我的「' + label + '」路線實時到站：\n' + lines.join('\n')
+                + '\n請用一句指出哪條最快及其分鐘數，再用一句概述其餘路線的到站狀況。'
+            }
+          ];
+        },
+
+        toggleAi() {
+          this.aiEnabled = !this.aiEnabled;
+          this.saveAiPref();
+          if (this.aiEnabled) {
+            this.refreshSummary();
+          } else {
+            this.summary = {};
+            this.summarySig = '';
+          }
+        },
+
+        // 收藏項的分類（不在 GROUPS 內的值一律歸「上班」）
+        itemGid(it) {
+          return this.GROUPS.some(g => g.id === it.group) ? it.group : 'work';
+        },
+
+        // 目前 tab 的分類
+        activeGid() {
+          return this.GROUPS.some(g => g.id === this.activeGroup) ? this.activeGroup : 'work';
+        },
+
+        // 分類的左側色條（blue 為預設）
+        sectionBorder(color) {
+          return { emerald: 'border-emerald-500', violet: 'border-violet-500', rose: 'border-rose-500' }[color] || 'border-blue-500';
+        },
+
+        // 選中分類的 tab 樣式（blue 為預設）
+        tabActiveCls(color) {
+          return {
+            emerald: 'bg-emerald-600 border-emerald-600 text-white',
+            violet: 'bg-violet-600 border-violet-600 text-white',
+            rose: 'bg-rose-600 border-rose-600 text-white'
+          }[color] || 'bg-blue-600 border-blue-600 text-white';
+        },
+
+        // 模型短名：@cf/google/gemini-3.8-flash → gemini-3.8-flash
+        shortModel(m) {
+          return String(m || '').replace(/^@cf\/[^/]+\//, '');
+        },
+
+        // 票價文字（資料缺漏時顯示「票價不詳」）
+        fareText(route) {
+          const v = this.routeFares && this.routeFares[route];
+          return typeof v === 'number' ? ('$' + v.toFixed(1)) : '票價不詳';
+        },
+
+        // ---- 落車站與相隔站數 ----
+        // 站序資料（算相隔站數、列落車站候選用）；失敗就當作沒有資料，不影響其他功能
+        // 該收藏項所在的那條走線（含上車站者在同 variant 內才算）
+        seqInfo(item) {
+          const vs = (this.routesFull && this.routesFull[item.route + '|' + item.bound]) || [];
+          for (const v of vs) {
+            const from = v.stops.find(p => p.s === item.stop);
+            if (!from) continue;
+            const to = item.destStop ? v.stops.find(p => p.s === item.destStop) : null;
+            return { from: from.q, to: to ? to.q : null, stops: v.stops };
+          }
+          return null;
+        },
+
+        // 上車站到落車站的站序差；未設定／未載入 → null
+        hopCount(item) {
+          if (!item.destStop) return null;
+          const info = this.seqInfo(item);
+          return (info && info.to !== null) ? (info.to - info.from) : null;
+        },
+
+        clearDestStop(item) {
+          item.destStop = '';
+          item.destStopName = '';
+          this.saveSelection();
+        },
+
+        // 站序 popup 對應的收藏項（用 站+車號+方向 找）
+        seqItem() {
+          return this.selection.find(it =>
+            it.stop === this.seq.stop && it.route === this.seq.route && it.bound === this.seq.bound) || null;
+        },
+
+        // 點站：填到目前選中的那一格；兩格都「點過」才套用並關閉 popup
+        pickSeqStop(p) {
+          if (this.pickStop(this.seq, p)) return this.applySeqEdit();
+        },
+
+        // 套用：分類、上車站（連 key）、落車站一併寫入
+        applySeqEdit() {
+          const it = this.seqItem();
+          const f = this.seq.pickFrom, t = this.seq.pickTo;
+          if (!it || !f || !t) return;
+          const gid = this.seq.group || this.itemGid(it);
+          const newKey = f.stop + '|' + it.route + '|' + it.bound;
+          const dup = this.selection.find(x => x !== it && x.key === newKey);
+          if (dup) {
+            // 這個「站＋車號＋方向」已經收藏過 → 併入該筆
+            this.selection = this.selection.filter(x => x !== it);
+            dup.group = gid;
+            dup.destStop = t.stop;
+            dup.destStopName = t.name_tc;
+          } else {
+            it.key = newKey;
+            it.stop = f.stop;
+            it.stopName = f.name_tc;
+            it.group = gid;
+            it.destStop = t.stop;
+            it.destStopName = t.name_tc;
+          }
+          this.saveSelection();
+          this.hideSeq();
         },
 
         // 移除單一路線（同一車站的其他路線保留）
         removeItem(item) {
           this.selection = this.selection.filter(it => it.key !== item.key);
           this.saveSelection();
+        },
+
+        // ---- 完整站序 popup（點路線列開啟；延遲載入 data/routes_full.json） ----
+        async openSeq(it) {
+          const key = it.route + '-' + it.bound;
+          this.rememberFocus();
+          this.lockScroll(true);
+          this.seq.show = true;
+          this.$nextTick(() => { const d = this.$refs.seqDialog; if (d) d.focus(); });
+          this.seq.key = key;
+          this.seq.route = it.route;
+          this.seq.bound = it.bound;
+          this.seq.dest_tc = it.dest_tc;
+          this.seq.stop = it.stop;              // 供站序 popup 對回這一筆收藏
+          // 上車／落車站的編輯狀態：上車預設為目前收藏的站，兩格都填好才會套用
+          this.seq.pickFrom = { stop: it.stop, name_tc: it.stopName || '' };
+          this.seq.pickTo = it.destStop ? { stop: it.destStop, name_tc: it.destStopName || '' } : null;
+          this.seq.picks = 0;                                   // 這次開了之後點了幾個站
+          this.seq.target = 'from';                             // 次序固定：先設上車站，再設落車站
+          this.seq.group = this.itemGid(it);                    // 目前分類（可於 popup 內改）
+          this.seq.loading = true;
+          this.seq.error = '';
+          this.seq.variants = [];
+          try {
+            await this.ensureRoutesFull();
+            const variants = this.variantsOf(it.route, it.bound);
+            if (this.seq.key !== key) return;   // 期間已關閉／切換 → 不更新畫面
+            this.seq.variants = variants;
+          } catch (e) {
+            if (this.seq.key !== key) return;
+            this.seq.error = '無法載入路線：' + e.message;
+          } finally {
+            if (this.seq.key === key) this.seq.loading = false;
+          }
+        },
+
+        hideSeq() {
+          this.seq.show = false;
+          this.seq.key = '';
+          this.seq.variants = [];
+          this.seq.error = '';
+          this.lockScroll(false);
+          this.restoreFocus();
         },
 
         selMins(mins) {

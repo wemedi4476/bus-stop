@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>巴士站 STOP ID 查詢工具</title>
+  <title>巴士站查詢工具</title>
 
   <!-- Tailwind CSS (CDN) -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Alpine.js (CDN) -->
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
   <!-- Phosphor Icons (CDN) -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/regular/style.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/duotone/style.css" />
   <!-- Favicon -->
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
 
@@ -22,15 +22,14 @@
   <div class="max-w-4xl mx-auto px-3 py-3">
     <!-- 導航 -->
     <nav class="mb-2 flex flex-wrap gap-2 text-xs font-medium">
-      <a href="index.html" class="rounded-lg px-2.5 py-1 bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1"><i class="ph ph-house"></i> 我的路線</a>
-      <span class="rounded-lg px-2.5 py-1 bg-blue-600 text-white inline-flex items-center gap-1"><i class="ph ph-magnifying-glass"></i> 巴士站查詢</span>
-      <a href="eta.html" class="rounded-lg px-2.5 py-1 bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1"><i class="ph ph-clock"></i> 實時到站</a>
+      <a href="index.html" class="rounded-lg px-2.5 py-1 bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1"><i class="ph-duotone ph-house"></i> 我的路線</a>
+      <span class="rounded-lg px-2.5 py-1 bg-blue-600 text-white inline-flex items-center gap-1"><i class="ph-duotone ph-magnifying-glass"></i> 巴士站查詢</span>
     </nav>
 
     <!-- Header -->
     <header class="mb-3">
       <h1 class="text-lg font-bold text-slate-900 flex items-center gap-1.5">
-        <i class="ph ph-bus text-blue-600"></i> 巴士站 STOP ID 查詢工具
+        <i class="ph-duotone ph-bus text-blue-600"></i> 巴士站查詢工具
       </h1>
       <p class="mt-1 text-xs text-slate-500 leading-relaxed">
         支援九巴 (KMB) 巴士站，資料來源：
@@ -38,12 +37,13 @@
            href="https://data.gov.hk/"
            target="_blank" rel="noopener">data.gov.hk</a>
         <span class="mx-1">·</span>
-        以站名搜尋 STOP ID，並顯示所有途經路線及「往」的方向
+        以站名或車號搜尋，並顯示所有途經路線及「往」的方向
       </p>
     </header>
 
     <!-- Status bar -->
     <div class="mb-2 rounded-lg border px-2.5 py-1 text-xs shadow-sm"
+         role="status" aria-live="polite"
          :class="{
            'bg-amber-50 border-amber-200 text-amber-700': status === 'loading',
            'bg-green-50 border-green-200 text-green-700': status === 'ready',
@@ -57,106 +57,271 @@
       </template>
       <template x-if="status === 'ready'">
         <p>
-          <i class="ph ph-check-circle"></i> 資料已預建：<b x-text="allCount"></b> 個站、<b x-text="routeCount"></b> 條路線。
+          <i class="ph-duotone ph-check-circle"></i> 資料已預建：<b x-text="allCount"></b> 個站、<b x-text="routeCount"></b> 條路線。
           輸入站名即時搜尋（可輸入繁體 / 簡體 / 英文）。
         </p>
       </template>
       <template x-if="status === 'error'">
-        <p class="inline-flex items-center gap-1"><i class="ph ph-warning"></i><span x-text="error"></span></p>
+        <p class="inline-flex items-center gap-1"><i class="ph-duotone ph-warning"></i><span x-text="error"></span></p>
       </template>
     </div>
 
     <!-- Search box -->
     <div class="bg-white rounded-xl shadow p-2.5 mb-2">
-      <label for="q" class="block text-xs font-medium text-slate-600 mb-1">
-        搜尋巴士站名稱
-      </label>
-      <div class="flex gap-2">
-        <input id="q" type="text"
-               x-model="q"
-               @input.debounce.250ms="doSearch()"
-               :disabled="status !== 'ready'"
-               placeholder="例如：中環、Central、四美街、竹園…"
-               class="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-base focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:bg-slate-100"
-        />
-        <button @click="clearQuery()"
-                class="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-medium text-sm">
-          清除
+      <!-- 查詢模式：車號 / 站名 / 上車到落車 -->
+      <div class="inline-flex rounded-lg border border-slate-200 p-0.5 mb-1.5 text-xs font-medium">
+        <button @click="switchMode('route')"
+                :class="mode === 'route' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'"
+                class="rounded-md px-2.5 py-1 inline-flex items-center gap-1 transition">
+          <i class="ph-duotone ph-bus"></i> 車號
+        </button>
+        <button @click="switchMode('stop')"
+                :class="mode === 'stop' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'"
+                class="rounded-md px-2.5 py-1 inline-flex items-center gap-1 transition">
+          <i class="ph-duotone ph-map-pin"></i> 站名
+        </button>
+        <button @click="switchMode('od')"
+                :class="mode === 'od' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'"
+                class="rounded-md px-2.5 py-1 inline-flex items-center gap-1 transition">
+          <i class="ph-duotone ph-path"></i> 上車到落車
         </button>
       </div>
-      <p class="mt-1 text-[11px] text-slate-400">
-        <span x-show="searching" class="inline-flex items-center gap-1"><i class="ph ph-magnifying-glass"></i> 搜尋中…</span>
-        <span x-show="!searching && q.trim()">
-          顯示 <b x-text="results.length"></b> 個結果<span x-show="matchCount > results.length">（共 <b x-text="matchCount"></b> 筆，只列前 40）</span>
-        </span>
-      </p>
+
+      <!-- 車號 / 站名：單一關鍵字 -->
+      <template x-if="mode !== 'od'">
+        <div>
+          <label for="q" class="block text-xs font-medium text-slate-600 mb-1"
+                 x-text="mode === 'route' ? '搜尋巴士車號（路線號碼）' : '搜尋巴士站名稱'"></label>
+          <div class="flex gap-2">
+            <input id="q" type="text"
+                   x-model="q"
+                   @input.debounce.250ms="doSearch(); saveSearchQuery()"
+                   :disabled="status !== 'ready'"
+                   :placeholder="mode === 'route' ? '例如：5、969、A11…' : '例如：中環、Central、四美街、竹園…'"
+                   class="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-base focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:bg-slate-100"
+            />
+            <button @click="clearQuery()"
+                    class="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-medium text-sm">
+              清除
+            </button>
+          </div>
+          <p class="mt-1 text-[11px] text-slate-500">
+            <span x-show="searching" class="inline-flex items-center gap-1"><i class="ph-duotone ph-magnifying-glass"></i> 搜尋中…</span>
+            <template x-if="!searching && q.trim() && mode === 'stop'">
+              <span>
+                顯示 <b x-text="results.length"></b> 個結果<span x-show="matchCount > results.length">（共 <b x-text="matchCount"></b> 筆，只列前 40）</span>
+              </span>
+            </template>
+            <template x-if="!searching && q.trim() && mode === 'route'">
+              <span>
+                顯示 <b x-text="routeResults.length"></b> 個車號<span x-show="routeMatchCount > routeResults.length">（共 <b x-text="routeMatchCount"></b> 個，只列前 10）</span>
+              </span>
+            </template>
+          </p>
+        </div>
+      </template>
+
+      <!-- 上車到落車：輸入站名關鍵字（部分比對，免點選；相符的站全部當條件） -->
+      <template x-if="mode === 'od'">
+        <div>
+          <p class="text-xs font-medium text-slate-600 mb-1">輸入上車與落車站名（可只輸入部分，例如「中環」），找出可直達的車號</p>
+          <div class="grid gap-2 sm:grid-cols-2">
+            <div>
+              <label class="block text-[11px] font-medium text-slate-500 mb-0.5">上車</label>
+              <input type="text" x-model="od.oq"
+                     @input.debounce.300ms="runOd()"
+                     :disabled="status !== 'ready'"
+                     placeholder="例如：中環、Central、港澳"
+                     class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:bg-slate-100"
+              />
+              <p class="mt-0.5 text-[10px] text-slate-500" x-show="od.oq.trim()">
+                相符車站 <b x-text="od.oStops.length"></b> 個
+              </p>
+            </div>
+            <div>
+              <label class="block text-[11px] font-medium text-slate-500 mb-0.5">落車</label>
+              <input type="text" x-model="od.dq"
+                     @input.debounce.300ms="runOd()"
+                     :disabled="status !== 'ready'"
+                     placeholder="例如：港澳碼頭、Macau"
+                     class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:bg-slate-100"
+              />
+              <p class="mt-0.5 text-[10px] text-slate-500" x-show="od.dq.trim()">
+                相符車站 <b x-text="od.dStops.length"></b> 個
+              </p>
+            </div>
+          </div>
+          <p class="mt-1 text-[11px] text-slate-500">
+            <span x-show="od.loading" class="inline-flex items-center gap-1"><i class="ph-duotone ph-magnifying-glass"></i> 搜尋中…</span>
+            <span x-show="od.error && !od.loading" class="text-amber-600" x-text="od.error"></span>
+            <template x-if="!od.loading && !od.error && od.searched">
+              <span>
+                找到 <b x-text="od.results.length"></b> 個可直達車號<span x-show="od.matchCount > od.results.length">（共 <b x-text="od.matchCount"></b> 個，只列前 20）</span>
+              </span>
+            </template>
+          </p>
+        </div>
+      </template>
     </div>
 
     <!-- 提示：已選路線會顯示在主頁「我的路線」 -->
     <div class="mb-2 rounded-xl border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs text-blue-800">
       <p class="flex items-center gap-1.5 flex-wrap">
-        <i class="ph ph-star-fill text-blue-600"></i>
+        <i class="ph-duotone ph-star text-blue-600"></i>
         已選取 <b><span x-text="selection.length"></span></b> 條路線 —
         <template x-for="g in GROUPS" :key="g.id">
           <span class="inline-flex items-center gap-1">
-            <i :class="g.icon" class="ph text-blue-600"></i><span x-text="g.label"></span>
+            <i :class="g.icon" class="ph-duotone text-blue-600"></i><span x-text="g.label"></span>
             <b x-text="selection.filter(it => it.group === g.id).length"></b>
           </span>
         </template>
-        。點選下方路線再選「上班／回家」即加入收藏並返回這裡；
-        到 <a href="index.html" class="underline font-medium inline-flex items-center gap-1"><i class="ph ph-house"></i> 我的路線</a> 主頁查看各分類接下來 3 班的實時到站時間。
+        。點選下方路線、選分類並設定上車／落車站即加入收藏；
+        到 <a href="index.html" class="underline font-medium inline-flex items-center gap-1"><i class="ph-duotone ph-house"></i> 我的路線</a> 主頁查看各分類接下來 3 班的實時到站時間。
       </p>
     </div>
 
     <!-- Results -->
     <template x-if="status === 'ready' && q.trim() === ''">
-      <div class="bg-white rounded-xl shadow p-3 text-center text-xs text-slate-400">
-        ← 請輸入巴士站名稱開始搜尋
+      <div class="bg-white rounded-xl shadow p-3 text-center text-xs text-slate-500">
+        <span x-text="mode === 'route' ? '← 請輸入巴士車號開始查詢' : '← 請輸入巴士站名稱開始搜尋'"></span>
       </div>
     </template>
 
-    <template x-if="status === 'ready' && q.trim() !== '' && !searching && results.length === 0">
+    <template x-if="status === 'ready' && mode === 'stop' && q.trim() !== '' && !searching && results.length === 0">
       <div class="bg-white rounded-xl shadow p-5 text-center text-sm text-slate-500">
-        <p class="text-2xl mb-1 flex justify-center text-slate-400"><i class="ph ph-magnifying-glass"></i></p>
+        <p class="text-2xl mb-1 flex justify-center text-slate-500"><i class="ph-duotone ph-magnifying-glass"></i></p>
         <p>找不到符合「<b x-text="q"></b>」的巴士站，請試試其他關鍵字。</p>
       </div>
     </template>
 
-    <div class="grid gap-2 md:grid-cols-2">
+    <template x-if="status === 'ready' && mode === 'route' && q.trim() !== '' && !searching && routeResults.length === 0">
+      <div class="bg-white rounded-xl shadow p-5 text-center text-sm text-slate-500">
+        <p class="text-2xl mb-1 flex justify-center text-slate-500"><i class="ph-duotone ph-bus"></i></p>
+        <p>找不到以「<b x-text="q"></b>」開頭的巴士車號，請試試其他號碼。</p>
+      </div>
+    </template>
+
+    <!-- 車號查詢結果：每個方向一顆 chip（車號＋往 X），整顆可點開站序 popup -->
+    <template x-if="status === 'ready' && mode === 'route' && routeResults.length">
+      <div class="flex flex-wrap gap-1.5">
+        <template x-for="rr in routeResults" :key="rr.route">
+          <template x-for="dir in rr.dirs" :key="rr.route + '|' + dir.bound">
+            <button type="button"
+                    @click="openRoute({ route: rr.route, bound: dir.bound, dest_tc: dir.dest_tc })"
+                    title="查看此方向完整站序並加入我的路線"
+                    class="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 text-blue-800 px-2 py-1 text-xs hover:bg-blue-100 transition">
+              <i class="ph-duotone ph-bus text-blue-600 shrink-0"></i>
+              <b class="font-bold" x-text="rr.route"></b>
+              <span class="text-slate-600" x-text="'往 ' + dir.dest_tc"></span>
+            </button>
+          </template>
+        </template>
+      </div>
+    </template>
+
+    <!-- 上車到落車結果：兩行 chip（第一行：車號＋往 X＋相隔站數＋票價；第二行：上車站 → 落車站），整顆可點即加入 -->
+    <template x-if="status === 'ready' && mode === 'od' && od.results.length">
+      <div class="flex flex-wrap gap-1.5">
+        <template x-for="hit in od.results" :key="hit.route + '|' + hit.bound">
+          <div @click="openOdHit(hit)"
+               @keydown="keyActivate($event, () => openOdHit(hit))"
+               role="button" tabindex="0"
+               title="以命中的上車站加入我的路線（Enter／空白鍵亦可）"
+               class="cursor-pointer inline-flex flex-col items-start gap-0.5 rounded-md border border-blue-200 bg-blue-50 text-blue-800 px-2 py-1 text-xs hover:bg-blue-100 transition focus:outline-none focus:ring-2 focus:ring-blue-400">
+            <!-- 第一行：車號＋往 X＋相隔站數＋票價 -->
+            <span class="inline-flex items-center gap-1 flex-wrap">
+              <i class="ph-duotone ph-bus text-blue-600 shrink-0"></i>
+              <b class="font-bold" x-text="hit.route"></b>
+              <span class="text-slate-600" x-text="'往 ' + hit.dest_tc"></span>
+              <span class="text-slate-500">·</span>
+              <span class="text-slate-500">相隔 <b x-text="hit.hops"></b> 站</span>
+              <template x-if="hit.fare !== null && hit.fare !== undefined">
+                <span class="flex items-center gap-1">
+                  <span class="text-slate-500">·</span>
+                  <b class="text-slate-700" x-text="'$' + hit.fare.toFixed(1)"></b>
+                </span>
+              </template>
+            </span>
+            <!-- 第二行：上車站 → 落車站（加深加粗；站名仍為 Google Maps 連結） -->
+            <span class="inline-flex items-center gap-1 flex-wrap">
+              <a :href="'https://www.google.com/maps?q=' + hit.fromLat + ',' + hit.fromLng"
+                 target="_blank" rel="noopener" @click.stop
+                 class="font-medium text-slate-700 hover:text-blue-700 underline" title="在地圖上看上車站">
+                <span x-text="stripStopCode(hit.fromName)"></span> ↗
+              </a>
+              <span class="text-slate-500">→</span>
+              <a :href="'https://www.google.com/maps?q=' + hit.toLat + ',' + hit.toLng"
+                 target="_blank" rel="noopener" @click.stop
+                 class="font-medium text-slate-700 hover:text-blue-700 underline" title="在地圖上看落車站">
+                <span x-text="stripStopCode(hit.toName)"></span> ↗
+              </a>
+            </span>
+          </div>
+        </template>
+      </div>
+    </template>
+
+    <template x-if="status === 'ready' && mode === 'od' && od.searched && !od.loading && !od.error && od.results.length === 0">
+      <div class="bg-white rounded-xl shadow p-5 text-center text-sm text-slate-500">
+        <p class="text-2xl mb-1 flex justify-center text-slate-500"><i class="ph-duotone ph-path"></i></p>
+        <p>找不到可從「<b x-text="od.oq"></b>」直達「<b x-text="od.dq"></b>」的車號。</p>
+      </div>
+    </template>
+
+    <div class="grid gap-2 md:grid-cols-2" x-show="mode === 'stop'">
       <template x-for="s in results" :key="s.stop">
         <div :id="'stop-' + s.stop"
-             :class="flashStop === s.stop ? 'ring-2 ring-blue-500 ring-offset-2' : ''"
-             class="bg-white rounded-lg shadow p-3 border-l-4 border-blue-500 hover:shadow-md transition">
+             :class="cardCls(s.stop)"
+             class="rounded-lg shadow p-3 border-l-4 border-blue-500 hover:shadow-md transition">
           <div class="flex items-start justify-between gap-2">
-            <h3 class="text-sm font-semibold text-slate-900 leading-snug" x-text="s.name_tc"></h3>
-            <button @click="copy(s.stop)"
-                    class="shrink-0 rounded bg-blue-600 hover:bg-blue-700 text-white text-xs px-2 py-1 font-medium"
-                    title="複製 STOP ID"
-                    x-text="copied === s.stop ? '✓ 已複製' : '複製'">
+            <h3 class="text-sm font-semibold leading-snug">
+              <a :href="'https://www.google.com/maps?q=' + s.lat + ',' + s.lng"
+                 target="_blank" rel="noopener"
+                 class="text-slate-900 hover:text-blue-700 hover:underline inline-flex items-start gap-1"
+                 title="在地圖上查看">
+                <i class="ph-duotone ph-map-pin text-blue-600 shrink-0 mt-0.5"></i><span x-text="s.name_tc"></span><span class="text-blue-500">↗</span>
+              </a>
+            </h3>
+            <button @click="openEta(s.stop, s.name_tc)"
+                    class="shrink-0 rounded bg-blue-600 hover:bg-blue-700 text-white text-xs px-2 py-1 font-medium inline-flex items-center gap-1"
+                    title="查看此站實時到站">
+              <i class="ph-duotone ph-clock"></i> 實時到站
             </button>
           </div>
           <p class="text-xs text-slate-500" x-text="s.name_en"></p>
-          <p class="text-[11px] text-slate-400" x-text="'簡體：' + s.name_sc"></p>
-          <div class="mt-1 text-[11px] font-mono">
-            <span class="bg-slate-100 rounded px-2 py-0.5 text-slate-700">STOP ID: <b x-text="s.stop"></b></span>
+          <p class="text-[11px] text-slate-500" x-text="'簡體：' + s.name_sc"></p>
+          <div class="mt-1" x-show="joinedCount(s.stop) > 0">
+            <span class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-sm font-bold"
+                  :class="joinedBadgeCls(s.stop)">
+              已加入
+              <template x-for="g in GROUPS" :key="g.id">
+                <span x-show="joinedCount(s.stop, g.id) > 0" class="inline-flex items-center gap-0.5">
+                  <i :class="g.icon + ' ' + g.text" class="ph-duotone text-base"></i><b x-text="joinedCount(s.stop, g.id)"></b>
+                </span>
+              </template>
+            </span>
           </div>
 
           <!-- 途經路線 + 方向 -->
           <div class="mt-2 pt-2 border-t border-slate-100">
-            <p class="text-[11px] font-semibold text-slate-500 mb-1">
-              <i class="ph ph-bus"></i> 途經路線（<span x-text="s.routes.length"></span> 條）
-            </p>
+            <div class="flex items-center gap-2 mb-1">
+              <p class="text-[11px] font-semibold text-slate-500">
+                <i class="ph-duotone ph-bus"></i> 途經路線（<span x-text="s.routes.length"></span> 條）
+              </p>
+            </div>
             <div class="flex flex-wrap gap-1">
               <template x-for="r in s.routes" :key="r.route + '-' + r.bound">
                 <button type="button"
                         :class="{
                        'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs cursor-pointer select-none transition': true,
-                       'bg-blue-50 border-blue-200 text-blue-800 hover:bg-blue-100': true
+                       'bg-blue-50 border-blue-200 text-blue-800 hover:bg-blue-100': !isSelected(s.stop, r.route, r.bound),
+                       'bg-white border-blue-500 text-blue-800 font-semibold hover:bg-blue-50': isSelected(s.stop, r.route, r.bound)
                      }"
                       :title="'點擊查看 ' + r.route + ' 完整路線（往 ' + r.dest_tc + '）'"
-                      @click="openRoute(r, s)">
-                  <i x-show="isSelected(s.stop, r.route, r.bound)"
-                     class="ph ph-star-fill -ml-0.5 mr-0.5 text-blue-600"></i>
+                      @click="openRoute(r)">
+                  <i x-show="groupOf(s.stop, r.route, r.bound)"
+                     class="ph-duotone -ml-0.5 mr-0.5"
+                     :class="groupIconCls(groupOf(s.stop, r.route, r.bound))"></i>
                   <b class="font-bold" x-text="r.route"></b>
                   <span class="text-slate-600" x-text="'往 ' + r.dest_tc"></span>
                 </button>
@@ -164,14 +329,6 @@
             </div>
           </div>
 
-          <div class="mt-2 flex items-center gap-2">
-            <a :href="'https://www.google.com/maps?q=' + s.lat + ',' + s.lng"
-               target="_blank" rel="noopener"
-               class="text-[11px] text-blue-600 underline">
-              在地圖上查看 →
-            </a>
-            <span class="text-[11px] text-slate-400 font-mono" x-text="'(' + s.lat + ', ' + s.lng + ')'"></span>
-          </div>
         </div>
       </template>
     </div>
@@ -182,27 +339,51 @@
        x-cloak
        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
        @click.self="hideRoute()"
-       @keydown.escape.window="hideRoute()">
-    <div class="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-slate-900 text-slate-100 text-sm shadow-2xl border border-slate-700">
+       @keydown.escape.window="hideRoute()"
+       @keydown.tab="trapTab($event, $refs.tipDialog)">
+    <div x-ref="tipDialog" tabindex="-1" role="dialog" aria-modal="true"
+         :aria-label="'路線 ' + (tip.route || '') + ' 往 ' + (tip.dest_tc || '') + ' 站序'"
+         class="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-slate-900 text-slate-100 text-sm shadow-2xl border border-slate-700 outline-none">
       <div class="px-3 py-2 border-b border-slate-700 bg-slate-800 flex items-center justify-between gap-2 shrink-0">
-        <span class="font-semibold flex items-center gap-2">
-          <span class="inline-block rounded bg-blue-300 text-blue-900 px-2 py-0.5 font-bold text-xs inline-flex items-center gap-1"><i class="ph ph-bus"></i> <span x-text="tip.route"></span></span>
-          <span class="text-slate-300 text-sm" x-text="'往 ' + tip.dest_tc"></span>
+        <span class="font-semibold flex items-center gap-2 min-w-0">
+          <span class="inline-block rounded bg-blue-300 text-blue-900 px-2 py-0.5 font-bold text-xs inline-flex items-center gap-1 shrink-0"><i class="ph-duotone ph-bus"></i> <span x-text="tip.route"></span></span>
+          <span class="text-slate-300 text-sm truncate" x-text="'往 ' + tip.dest_tc"></span>
         </span>
-        <div class="flex items-center gap-1.5">
-          <!-- 群組按鈕：點擊即加入／切換分類，並關閉此 popup、捲回該站卡片 -->
-          <template x-for="g in GROUPS" :key="g.id">
-            <button @click="setGroup(g.id)"
-                    :class="groupOf(tip.stop, tip.route, tip.bound) === g.id
-                              ? 'bg-blue-600 text-white ring-2 ring-blue-300'
-                              : 'bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-600'"
-                    class="shrink-0 rounded-lg px-2.5 py-1 text-xs font-medium transition inline-flex items-center gap-1">
-              <i :class="g.icon" class="ph"></i>
-              <span x-text="g.label"></span>
-            </button>
-          </template>
-          <button @click="hideRoute()" class="shrink-0 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-1 text-xs inline-flex items-center gap-1"><i class="ph ph-x text-sm"></i> 關閉</button>
-        </div>
+        <button @click="hideRoute()" class="shrink-0 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-1 text-xs inline-flex items-center gap-1"><i class="ph-duotone ph-x text-sm"></i> 關閉</button>
+      </div>
+      <!-- 分類按鈕獨立一行（手機窄螢幕才不會被擠出可視範圍）；先選分類，再點下方站設定上車／落車 -->
+      <div class="px-3 py-2 border-b border-slate-700 bg-slate-800/60 shrink-0 flex flex-wrap gap-1.5">
+        <template x-for="g in GROUPS" :key="g.id">
+          <button @click="startGroupPick(g.id)"
+                  :class="tip.picking && tip.group === g.id
+                            ? 'bg-blue-600 text-white ring-2 ring-blue-300'
+                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-600'"
+                  class="rounded-lg px-2.5 py-1 text-xs font-medium transition inline-flex items-center gap-1">
+            <i :class="g.icon" class="ph-duotone"></i>
+            <span x-text="g.label"></span>
+          </button>
+        </template>
+      </div>
+      <!-- 選站：先選分類，再點下方站填「上車站」「落車站」（兩格各點一次） -->
+      <div x-show="tip.picking" class="px-3 py-2 border-b border-slate-700 shrink-0 flex items-center gap-2 text-xs">
+        <button type="button" @click="tip.target = 'from'"
+                :class="tip.target === 'from' ? 'ring-2 ring-blue-400 bg-slate-700' : 'bg-slate-800'"
+                class="flex-1 min-w-0 rounded-lg px-2 py-1 text-left transition">
+          <span class="block text-[10px] text-slate-400">上車站</span>
+          <span class="block truncate" :class="tip.pickFrom ? 'text-slate-100' : 'text-slate-500'"
+                x-text="tip.pickFrom ? tip.pickFrom.name_tc : '（點下方站設定）'"></span>
+        </button>
+        <i class="ph-duotone ph-arrow-right text-slate-500 shrink-0"></i>
+        <button type="button" @click="tip.target = 'to'"
+                :class="tip.target === 'to' ? 'ring-2 ring-emerald-400 bg-slate-700' : 'bg-slate-800'"
+                class="flex-1 min-w-0 rounded-lg px-2 py-1 text-left transition">
+          <span class="block text-[10px] text-slate-400">落車站</span>
+          <span class="block truncate" :class="tip.pickTo ? 'text-slate-100' : 'text-slate-500'"
+                x-text="tip.pickTo ? tip.pickTo.name_tc : '（點下方站設定）'"></span>
+        </button>
+      </div>
+      <div x-show="!tip.picking" class="px-3 py-1.5 border-b border-slate-700 text-[11px] text-slate-400 shrink-0">
+        先選分類（上班／回家／外出／其它），再點下方站設定上車與落車位置
       </div>
       <div class="px-3 py-1.5 border-b border-slate-700 text-xs text-slate-400 shrink-0" x-show="tip.loading">
         ⏳ 載入完整路線…
@@ -219,9 +400,21 @@
                x-text="'服務類型 ' + v.service_type + '（' + v.stops.length + ' 個站）'"></p>
             <ol class="list-none space-y-0.5">
               <template x-for="(p, pi) in v.stops" :key="'s' + (v.service_type || '') + pi">
-                <li class="flex gap-2">
-                  <span class="shrink-0 w-6 text-right text-slate-500 tabular-nums" x-text="p.seq"></span>
-                  <span class="text-slate-100" x-text="p.name_tc"></span>
+                <li>
+                  <button type="button" @click="pickTipStop(p)" :disabled="!tip.picking"
+                          class="w-full text-left flex items-center gap-2 rounded px-1 py-0.5 transition"
+                          :class="tip.picking ? 'hover:bg-slate-700/60 cursor-pointer' : 'opacity-60 cursor-default'">
+                    <span class="shrink-0 w-6 text-right text-slate-500 tabular-nums" x-text="p.seq"></span>
+                    <span class="text-slate-100" x-text="p.name_tc"></span>
+                    <span class="ml-auto shrink-0 flex items-center gap-2">
+                      <template x-if="tip.pickFrom && p.stop === tip.pickFrom.stop">
+                        <span class="text-[10px] font-bold text-blue-300 inline-flex items-center gap-0.5"><i class="ph-duotone ph-arrow-up"></i>上車</span>
+                      </template>
+                      <template x-if="tip.pickTo && p.stop === tip.pickTo.stop">
+                        <span class="text-[10px] font-bold text-emerald-300 inline-flex items-center gap-0.5"><i class="ph-duotone ph-flag"></i>落車</span>
+                      </template>
+                    </span>
+                  </button>
                 </li>
               </template>
             </ol>
@@ -231,8 +424,74 @@
     </div>
   </div>
 
+  <!-- 實時到站 popup（點站卡右上的「實時到站」；深色 modal，與路線站序 popup 並存） -->
+  <div x-show="eta.show"
+       x-cloak
+       class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+       @click.self="hideEta()"
+       @keydown.escape.window="hideEta()"
+       @keydown.tab="trapTab($event, $refs.etaDialog)">
+    <div x-ref="etaDialog" tabindex="-1" role="dialog" aria-modal="true"
+         :aria-label="'實時到站：' + (eta.stopName || '')"
+         class="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-slate-900 text-slate-100 text-sm shadow-2xl border border-slate-700 outline-none">
+      <div class="px-3 py-2 border-b border-slate-700 bg-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <span class="min-w-0">
+          <span class="font-semibold flex items-center gap-1.5"><i class="ph-duotone ph-clock text-blue-300"></i><span class="truncate" x-text="eta.stopName || '實時到站'"></span></span>
+        </span>
+        <button @click="hideEta()" class="shrink-0 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 px-2 py-1 text-xs inline-flex items-center gap-1"><i class="ph-duotone ph-x text-sm"></i> 關閉</button>
+      </div>
+
+      <div class="px-3 py-2 overflow-y-auto" aria-live="polite">
+        <p class="text-xs text-slate-400" x-show="eta.loading">⏳ 查詢實時到站中…</p>
+        <p class="text-xs text-red-300" x-show="eta.error && !eta.loading" x-text="eta.error"></p>
+        <p class="text-xs text-amber-300" x-show="eta.empty && !eta.loading && !eta.error">此站暫無實時到站資料（可能無服務）。</p>
+
+        <p class="text-[11px] text-slate-500 mb-1.5" x-show="!eta.loading && !eta.error && eta.groups.length">
+          資料時間：<span x-text="eta.queriedAt"></span>
+          <span class="ml-2">共 <b x-text="eta.groups.length"></b> 條途經路線</span>
+        </p>
+
+        <div class="flex flex-col gap-2">
+          <template x-for="g in eta.groups" :key="g.key">
+            <div class="rounded-lg bg-slate-800 px-2.5 py-2 border-l-4"
+                 :class="g.dir === 'O' ? 'border-blue-400' : 'border-emerald-400'">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span class="text-base font-bold text-white" x-text="g.route"></span>
+                  <span class="text-[10px] rounded px-1 py-0.5 font-medium"
+                        :class="g.dir === 'O' ? 'bg-blue-900 text-blue-200' : 'bg-emerald-900 text-emerald-200'"
+                        x-text="g.dir === 'O' ? '出程' : '回程'"></span>
+                  <span class="text-xs text-slate-300 truncate" x-text="'往 ' + g.dest_tc"></span>
+                </div>
+                <span class="text-[10px] text-slate-500 shrink-0" x-text="g.etas.length > 1 ? '接下來 ' + g.etas.length + ' 班' : ''"></span>
+              </div>
+              <p class="text-[10px] text-slate-500 truncate" x-text="g.dest_en"></p>
+
+              <div class="mt-1.5 flex flex-col gap-1">
+                <template x-for="(e, i) in g.etas" :key="g.key + '-' + i">
+                  <div class="flex items-center justify-between rounded bg-slate-900/60 px-2 py-1">
+                    <span class="text-sm font-medium"
+                          :class="e.mins < 0 ? 'text-slate-500' : 'text-slate-100'"
+                          x-text="e.mins < 0 ? '已開出' : (e.mins === 0 ? '即將到站' : e.mins + ' 分鐘')"></span>
+                    <div class="text-right">
+                      <span class="text-xs text-slate-400 font-mono" x-text="e.time"></span>
+                      <span x-show="e.rmk" class="block text-[10px] text-amber-400" x-text="e.rmk"></span>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="app.js"></script>
   <script>
+    // 查詢記憶：{ mode, stop, route } —— 站名／車號各自記住自己的關鍵字，並記住上次使用的模式
+    const SEARCH_KEY = 'bustop.search.v2';
+
     function stopFinder() {
       return Object.assign({
         status: 'idle',       // idle | loading | ready | error
@@ -240,23 +499,29 @@
         allCount: 0,
         routeCount: 0,
         q: '',
-        copied: null,
         searching: false,
         results: [],
         matchCount: 0,         // 符合關鍵字的總數（results 只列前 40 筆）
+        // 查詢模式：'route'（車號）| 'stop'（站名）| 'od'（上車到落車）
+        mode: 'stop',
+        routeResults: [],      // 車號查詢結果：{ route, dirs: [{ bound, dest_tc }] }
+        routeMatchCount: 0,    // 前綴相符的車號總數（routeResults 只列前 10）
+        // 上車到落車：兩個關鍵字框（部分比對、免點選）＋ 掃出的直達車號
+        od: {
+          oq: '', dq: '',                                 // 上車／落車關鍵字
+          oStops: [], dStops: [],                         // 各自相符的站（只作數量提示與比對條件）
+          results: [], matchCount: 0, loading: false, error: '', searched: false
+        },
         // 路線 popup 狀態
-        tip: { show: false, key: '', route: '', bound: '', dest_tc: '', stop: '', stopName: '', loading: false, error: '', variants: [] },
+        tip: { show: false, key: '', route: '', bound: '', dest_tc: '', loading: false, error: '', variants: [],
+               group: '', picking: false, target: 'from', pickFrom: null, pickTo: null, picks: 0 },
+        // 實時到站 popup 狀態（點站卡右上的「實時到站」；每次開啟重打 /api/eta/:id）
+        eta: { show: false, stop: '', stopName: '', loading: false, error: '', empty: false, queriedAt: '', groups: [] },
         // 我的路線（選擇的路線）—— 以 localStorage 持久化，重新整理後保留
         selection: [],         // { key, stop, stopName, route, bound, dest_tc, group, etas:[], loading, error }
-        flashStop: null,       // 剛加入／切換的站：暫時高亮並捲回該站卡片
-        // 分類群組
-        GROUPS: [
-          { id: 'work', label: '上班', icon: 'ph-briefcase' },
-          { id: 'home', label: '回家', icon: 'ph-house' }
-        ],
-        tipCache: {},         // key(route+bound) -> data，避免重複向 server 抓取
         allStops: [],          // 載入的靜態車站（已正規化為前端用形狀）
         routesFull: null,      // 靜態 route|bound → 站序（延遲載入）
+        routeFares: null,      // 車號 -> 票價（延遲載入 data/route_fares.json）
 
         async init() {
           this.status = 'loading';
@@ -268,7 +533,9 @@
               routes: (x.routes || []).map(q => ({ route: q.r, bound: q.b, dest_tc: q.d }))
             }));
             const uniq = new Set();
-            for (const st of this.allStops) for (const rt of st.routes) uniq.add(rt.route);
+            for (const st of this.allStops) {
+              for (const rt of st.routes) uniq.add(rt.route);
+            }
             this.allCount = this.allStops.length;
             this.routeCount = uniq.size;
             this.status = 'ready';
@@ -278,18 +545,55 @@
           }
           // 還原已選路線，讓路線 chip 顯示「★ 已加入」狀態（實時到站在主頁顯示）
           this.restoreSelection();
+          // 還原上次的模式與該模式的搜尋字串，並立即搜尋
+          this.loadSearchState();
+        },
+
+        // 查詢記憶的讀寫（站名／車號各自的關鍵字 + 上次使用的模式）
+        readSearchState() {
+          try {
+            const raw = localStorage.getItem(SEARCH_KEY);
+            const s = raw ? JSON.parse(raw) : null;
+            return (s && typeof s === 'object') ? s : {};
+          } catch (e) { return {}; }
+        },
+
+        writeSearchState(s) {
+          try { localStorage.setItem(SEARCH_KEY, JSON.stringify(s)); } catch (e) { /* 忽略 */ }
+        },
+
+        // 進頁：還原上次的模式與該模式的關鍵字並立即搜尋
+        loadSearchState() {
+          const s = this.readSearchState();
+          this.mode = (s.mode === 'route' || s.mode === 'od') ? s.mode : 'stop';
+          if (this.mode === 'od') {                 // 上車到落車：還原兩個關鍵字並自動重跑
+            const od = s.od || {};
+            this.od.oq = typeof od.oq === 'string' ? od.oq : '';
+            this.od.dq = typeof od.dq === 'string' ? od.dq : '';
+            if (this.od.oq.trim() || this.od.dq.trim()) this.runOd();
+            return;
+          }
+          const q = (this.mode === 'route') ? s.route : s.stop;
+          if (typeof q === 'string' && q.trim()) { this.q = q; this.doSearch(); }
+        },
+
+        // 輸入時（debounce）寫入：記住當前模式與該模式目前的關鍵字（僅非空才覆蓋，清除不動記錄）
+        saveSearchQuery() {
+          const s = this.readSearchState();
+          s.mode = this.mode;
+          const v = this.q.trim();
+          if (v) s[this.mode === 'route' ? 'route' : 'stop'] = v;
+          this.writeSearchState(s);
         },
 
         doSearch() {
+          if (this.mode === 'od') return;               // 上車到落車走自己的流程
+          if (this.mode === 'route') return this.searchRoute();
           const kw = this.q.trim().toLowerCase();
           if (!kw) { this.results = []; this.matchCount = 0; this.searching = false; return; }
           this.searching = true;
           try {
-            const hits = this.allStops.filter(s =>
-              (s.name_tc && s.name_tc.toLowerCase().includes(kw)) ||
-              (s.name_sc && s.name_sc.toLowerCase().includes(kw)) ||
-              (s.name_en && s.name_en.toLowerCase().includes(kw))
-            );
+            const hits = this.matchStops(kw);
             this.matchCount = hits.length;
             this.results = hits.slice(0, 40);   // 只渲染前 40 筆，筆數已在 matchCount 供提示
           } catch (e) {
@@ -299,59 +603,168 @@
           }
         },
 
+        // 切換查詢模式：先存下當前模式的關鍵字，再填回新模式上次的關鍵字並重搜
+        switchMode(m) {
+          if (this.mode === m) return;
+          const s = this.readSearchState();
+          const cur = this.q.trim();
+          if (cur && this.mode !== 'od') s[this.mode === 'route' ? 'route' : 'stop'] = cur;
+          this.mode = m;
+          s.mode = m;
+          this.writeSearchState(s);
+          if (m === 'od') return;                 // 上車到落車用自己的兩個框
+          const q = (m === 'route') ? s.route : s.stop;
+          this.q = (typeof q === 'string') ? q : '';
+          this.doSearch();
+        },
+
+        // ---- 上車到落車 ----
+        // 去掉站名末尾的站牌編號（例如「粉嶺樓 (ND261)」→「粉嶺樓」；只去像編號的括號，地點括號如「(軒尼詩道)」保留）
+        stripStopCode(name) {
+          return String(name || '').replace(/\s*[（(]\s*[A-Z]{1,4}\d{2,4}[A-Z]?\s*[)）]\s*$/, '');
+        },
+
+        // 依關鍵字比對車站（繁／簡／英，部分比對；全部相符的都當條件）
+        matchStops(kw) {
+          const out = [];
+          for (const st of this.allStops) {
+            if ((st.name_tc && st.name_tc.toLowerCase().includes(kw)) ||
+                (st.name_sc && st.name_sc.toLowerCase().includes(kw)) ||
+                (st.name_en && st.name_en.toLowerCase().includes(kw))) {
+              out.push(st);
+            }
+          }
+          return out;
+        },
+
+        // 掃描所有路線站序，找出「同一車號、某上車站在某落車站之前」的直達路線，依相隔站數由少到多
+        async runOd() {
+          const okw = this.od.oq.trim().toLowerCase();
+          const dkw = this.od.dq.trim().toLowerCase();
+          if (!okw && !dkw) {
+            this.od.oStops = []; this.od.dStops = [];
+            this.od.results = []; this.od.matchCount = 0; this.od.searched = false; return;
+          }
+          this.od.loading = true;
+          this.od.error = '';
+          try {
+            this.od.oStops = okw ? this.matchStops(okw) : [];
+            this.od.dStops = dkw ? this.matchStops(dkw) : [];
+            // 記住這次的輸入（下次進頁回到此模式時自動重跑）
+            const st = this.readSearchState();
+            st.mode = 'od';
+            st.od = { oq: this.od.oq.trim(), dq: this.od.dq.trim() };
+            this.writeSearchState(st);
+            const oMap = new Map(this.od.oStops.map(s => [s.stop, s]));
+            const dMap = new Map(this.od.dStops.map(s => [s.stop, s]));
+            const hits = [];
+            if (oMap.size && dMap.size) {
+              await this.ensureRoutesFull();
+              if (!this.routeFares) {
+                // 票價檔（車號 → 票價）；缺失時不影響找車號
+                this.routeFares = await (await fetch('data/route_fares.json', { headers: { 'Accept': 'application/json' } })).json().catch(() => ({}));
+              }
+              for (const key of Object.keys(this.routesFull)) {
+                const sep = key.indexOf('|');
+                const route = key.slice(0, sep), bound = key.slice(sep + 1);
+                let best = null;   // 同一車號取相隔站數最少的那一對（上車站, 落車站）
+                for (const v of (this.routesFull[key] || [])) {
+                  const froms = v.stops.filter(p => oMap.has(p.s));
+                  if (!froms.length) continue;
+                  const tos = v.stops.filter(p => dMap.has(p.s));
+                  for (const f of froms) {
+                    for (const t of tos) {
+                      if (t.q <= f.q) continue;              // 需同向且上車在前
+                      const hops = t.q - f.q;
+                      if (!best || hops < best.hops) best = { hops, from: f.s, to: t.s };
+                    }
+                  }
+                }
+                if (!best) continue;
+                const fo = oMap.get(best.from) || {}, to = dMap.get(best.to) || {};
+                // 終點用「命中的上車站」自己那條 route entry，與站卡顯示一致
+                const foRoute = (fo.routes || []).find(r => r.route === route && r.bound === bound);
+                hits.push({
+                  route, bound, hops: best.hops,
+                  dest_tc: (foRoute && foRoute.dest_tc) || '',
+                  fare: (this.routeFares && typeof this.routeFares[route] === 'number') ? this.routeFares[route] : null,
+                  fromStop: fo.stop, fromName: fo.name_tc, fromLat: fo.lat, fromLng: fo.lng,
+                  toStop: to.stop, toName: to.name_tc, toLat: to.lat, toLng: to.lng
+                });
+              }
+              hits.sort((a, b) => (a.hops - b.hops) || a.route.localeCompare(b.route, undefined, { numeric: true }));
+            }
+            this.od.matchCount = hits.length;
+            this.od.results = hits.slice(0, 20);
+          } catch (e) {
+            this.od.error = '查詢失敗：' + e.message;
+            this.od.results = [];
+            this.od.matchCount = 0;
+          } finally {
+            this.od.searched = true;
+            this.od.loading = false;
+          }
+        },
+
+        // 車號查詢：前綴比對車號 → 列出各方向（目的地名稱取自已載入的 stops.json，不需 routes_full）
+        searchRoute() {
+          const kw = this.q.trim().toLowerCase();
+          if (!kw) { this.routeResults = []; this.routeMatchCount = 0; this.searching = false; return; }
+          this.searching = true;
+          try {
+            const byRoute = new Map();   // route -> Map(bound -> dest_tc)
+            for (const st of this.allStops) {
+              for (const rt of st.routes) {
+                if (!rt.route || !rt.route.toLowerCase().startsWith(kw)) continue;
+                if (!byRoute.has(rt.route)) byRoute.set(rt.route, new Map());
+                byRoute.get(rt.route).set(rt.bound, rt.dest_tc);
+              }
+            }
+            const names = Array.from(byRoute.keys())
+              .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+            this.routeMatchCount = names.length;
+            this.routeResults = names.slice(0, 10).map(route => ({
+              route,
+              dirs: Array.from(byRoute.get(route).entries()).map(([bound, dest_tc]) => ({ bound, dest_tc }))
+            }));
+          } catch (e) {
+            this.error = '車號查詢失敗：' + e.message;
+          } finally {
+            this.searching = false;
+          }
+        },
+
         clearQuery() {
           this.q = '';
           this.results = [];
           this.matchCount = 0;
+          this.routeResults = [];
+          this.routeMatchCount = 0;
           this.searching = false;
         },
 
-        async copy(text) {
-          try {
-            await navigator.clipboard.writeText(text);
-            this.copied = text;
-            setTimeout(() => { if (this.copied === text) this.copied = null; }, 1500);
-          } catch (e) {
-            const ta = document.createElement('textarea');
-            ta.value = text;
-            document.body.appendChild(ta);
-            ta.select();
-            document.execCommand('copy');
-            document.body.removeChild(ta);
-            this.copied = text;
-            setTimeout(() => { if (this.copied === text) this.copied = null; }, 1500);
-          }
+        // 上車到落車 chip 的開啟（滑鼠與鍵盤共用同一入口）
+        openOdHit(hit) {
+          return this.openRoute({ route: hit.route, bound: hit.bound, dest_tc: hit.dest_tc });
         },
 
-        async openRoute(r, stopCtx) {
+        async openRoute(r) {
           const key = r.route + '-' + r.bound;
+          this.rememberFocus();
+          this.lockScroll(true);
           this.tip.show = true;
+          this.$nextTick(() => { const d = this.$refs.tipDialog; if (d) d.focus(); });
           this.tip.key = key;
           this.tip.route = r.route;
           this.tip.bound = r.bound;
           this.tip.dest_tc = r.dest_tc;
-          this.tip.stop = (stopCtx && stopCtx.stop) || '';
-          this.tip.stopName = (stopCtx && stopCtx.name_tc) || '';
           this.tip.loading = true;
           this.tip.error = '';
           this.tip.variants = [];
-          // 已快取則直接顯示
-          if (this.tipCache[key]) {
-            this.tip.variants = this.tipCache[key];
-            this.tip.loading = false;
-            return;
-          }
           try {
             // 延遲載入靜態站序（首次開啟任何 popup 時抓一次並快取）
-            if (!this.routesFull) {
-              this.routesFull = await (await fetch('data/routes_full.json', { headers: { 'Accept': 'application/json' } })).json();
-            }
-            const key2 = r.route + '|' + r.bound;
-            const variants = (this.routesFull[key2] || []).map(v => ({
-              service_type: v.st,
-              stops: v.stops.map(p => ({ seq: p.q, name_tc: p.tc }))
-            }));
-            this.tipCache[key] = variants;
+            await this.ensureRoutesFull();
+            const variants = this.variantsOf(r.route, r.bound);
             // 若彈窗已被關閉，就不更新畫面
             if (this.tip.key !== key) return;
             this.tip.variants = variants;
@@ -368,6 +781,59 @@
           this.tip.key = '';
           this.tip.variants = [];
           this.tip.error = '';
+          this.lockScroll(false);
+          this.restoreFocus();
+        },
+
+        // ---- 實時到站 popup（該站所有途經路線；每次開啟都重打 /api/eta/:id） ----
+        async openEta(stop, stopName) {
+          this.rememberFocus();
+          this.lockScroll(true);
+          this.eta.show = true;
+          this.$nextTick(() => { const d = this.$refs.etaDialog; if (d) d.focus(); });
+          this.eta.stop = stop;
+          this.eta.stopName = stopName || '';
+          this.eta.loading = true;
+          this.eta.error = '';
+          this.eta.empty = false;
+          this.eta.groups = [];
+          this.eta.queriedAt = '';
+          try {
+            const d = await fetchJson(API_BASE + '/eta/' + encodeURIComponent(stop), 3);
+            if (this.eta.stop !== stop) return;   // 期間已改開別站 → 丟棄這次結果
+            const now = new Date();
+            const byKey = new Map();
+            for (const e of (d.data || [])) {
+              if (e.co && e.co !== 'KMB') continue;   // 只需九巴
+              const key = e.route + '|' + e.dir + '|' + e.service_type;
+              let g = byKey.get(key);
+              if (!g) {
+                g = { key, route: e.route, dir: e.dir, dest_tc: e.dest_tc || '', dest_en: e.dest_en || '', etas: [] };
+                byKey.set(key, g);
+              }
+              const etaDate = new Date(e.eta);
+              g.etas.push({ mins: Math.floor((etaDate - now) / 60000), time: this.formatTime(etaDate), rmk: e.rmk_tc || '' });
+            }
+            this.eta.groups = Array.from(byKey.values())
+              .sort((a, b) => a.route.localeCompare(b.route, 'en', { numeric: true }) || a.dir.localeCompare(b.dir));
+            if (!this.eta.groups.length) this.eta.empty = true;
+            this.eta.queriedAt = this.formatTime(d.data_timestamp ? new Date(d.data_timestamp) : now);
+          } catch (e) {
+            if (this.eta.stop !== stop) return;
+            this.eta.error = '查詢失敗：' + e.message + '。請確認網絡連線後重試。';
+          } finally {
+            if (this.eta.stop === stop) this.eta.loading = false;
+          }
+        },
+
+        hideEta() {
+          this.eta.show = false;
+          this.eta.stop = '';
+          this.eta.groups = [];
+          this.eta.error = '';
+          this.eta.empty = false;
+          this.lockScroll(false);
+          this.restoreFocus();
         },
 
         // ---- 我的路線（選取） ----
@@ -384,40 +850,83 @@
           return this.selection.some(it => it.key === this.selKey(stop, route, bound));
         },
 
+        // 該站已加入「我的路線」的路線數（可指定分類；供站卡徽章／chip 用）
+        joinedCount(stop, group) {
+          return this.selection.filter(it => it.stop === stop && (!group || it.group === group)).length;
+        },
+
+        // 分類對應的 ICON 類名＋顏色（例 'ph-briefcase text-blue-600'）；未加入回空
+        groupIconCls(gid) {
+          const g = this.GROUPS.find(x => x.id === gid);
+          return g ? (g.icon + ' ' + g.text) : '';
+        },
+
+        // 站卡底色：依已加入的分類上淺色（多類則中性灰）；未加入維持白底
+        cardCls(stop) {
+          const kinds = this.GROUPS.filter(g => this.joinedCount(stop, g.id) > 0);
+          if (kinds.length > 1) return 'bg-slate-100';
+          return kinds.length ? kinds[0].card : 'bg-white';
+        },
+
+        // 「已加入」大標示的顏色（依分類分色；多類則中性灰）
+        joinedBadgeCls(stop) {
+          const kinds = this.GROUPS.filter(g => this.joinedCount(stop, g.id) > 0);
+          if (kinds.length > 1) return 'bg-slate-200 border-slate-400 text-slate-900';
+          return kinds.length ? kinds[0].badge : '';
+        },
+
         // popup 內的「加入 / 切換群組」：寫入收藏後立即關閉 popup，並捲回該站卡片
-        // gid: 'work' | 'home'
-        setGroup(gid) {
+        // gid: 'work' | 'home' | 'out' | 'misc'
+        // 點「上班／回家」→ 進入選站模式（上車／落車都由使用者自己點，不預設）
+        startGroupPick(gid) {
+          this.tip.group = gid;
+          this.tip.picking = true;
+          this.tip.target = 'from';   // 次序固定：先上車、再落車
+          this.tip.pickFrom = null;
+          this.tip.pickTo = null;
+          this.tip.picks = 0;
+        },
+
+        // 點站：填到目前選中的那一格；兩格各點一次才加入收藏
+        pickTipStop(p) {
+          if (this.tip.picking && this.pickStop(this.tip, p)) return this.commitTipPick();
+        },
+
+        // 以選定的上車／落車站加入收藏（或切換分類），關閉 popup 並捲回該站卡片
+        commitTipPick() {
           const t = this.tip;
-          if (!t.stop) return;   // 需要知道是哪一站
-          const key = this.selKey(t.stop, t.route, t.bound);
+          const f = t.pickFrom, d = t.pickTo;
+          if (!f || !d || !t.group) return;
+          const key = this.selKey(f.stop, t.route, t.bound);
           const existing = this.selection.find(it => it.key === key);
           if (!existing) {
-            this.selection.push({                 // 尚未收藏 → 以指定群組加入
+            this.selection.push({
               key,
-              stop: t.stop,
-              stopName: t.stopName,
+              stop: f.stop,
+              stopName: f.name_tc,
               route: t.route,
               bound: t.bound,
               dest_tc: t.dest_tc,
-              group: gid,
+              group: t.group,
+              destStop: d.stop,
+              destStopName: d.name_tc,
               etas: [],
               loading: false,
               error: ''
             });
             this.saveSelection();
-          } else if (existing.group !== gid) {
-            existing.group = gid;                 // 已在收藏中 → 切換群組
+          } else {
+            if (existing.group !== t.group) existing.group = t.group;   // 已在收藏中 → 切換分類
+            existing.destStop = d.stop;                                 // 一併更新落車站
+            existing.destStopName = d.name_tc;
             this.saveSelection();
           }
-          // 已在同一群組再點一次＝維持原狀，不重複加入
-          const stop = t.stop;
+          const stop = f.stop;
           this.hideRoute();
-          this.flashStop = stop;
           this.$nextTick(() => {
             const el = document.getElementById('stop-' + stop);
             if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
           });
-          setTimeout(() => { if (this.flashStop === stop) this.flashStop = null; }, 1600);
         }
       }, bustop);
     }

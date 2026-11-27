@@ -19,11 +19,22 @@ async function fetchOne(id, timeoutMs) {
       headers: { Accept: 'application/json' },
       signal: ctrl.signal,
     });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+    if (!res.ok) {
+      const err = new Error('HTTP ' + res.status);
+      err.status = res.status;
+      throw err;
+    }
     return await res.json();
   } finally {
     clearTimeout(timer);
   }
+}
+
+// 只重試「可能自己好返」的錯誤：網絡錯、逾時、5xx、429；4xx（例如站號錯 404）即時失敗
+function retryable(e) {
+  const status = e && e.status;
+  if (typeof status !== 'number') return true;
+  return status >= 500 || status === 429;
 }
 
 async function fetchEta(id, attempts = 5) {
@@ -34,7 +45,8 @@ async function fetchEta(id, attempts = 5) {
     } catch (e) {
       // AbortError、ECONNRESET 等一律視為可重試
       lastErr = e;
-      if (i < attempts - 1) await new Promise((r) => setTimeout(r, 1200));
+      if (!retryable(e) || i === attempts - 1) break;
+      await new Promise((r) => setTimeout(r, 1200));
     }
   }
   throw lastErr;
@@ -42,13 +54,23 @@ async function fetchEta(id, attempts = 5) {
 
 export async function onRequestGet(context) {
   const params = context.params || {};
-  const id = decodeURIComponent(params.id || '');
+  // params.id 已由 Pages 解碼；再解一次遇到裸 `%` 會拋 URIError，故失敗時退回原值
+  let id = params.id || '';
+  try {
+    id = decodeURIComponent(id);
+  } catch {
+    id = params.id || '';
+  }
   if (!id) {
     return new Response(JSON.stringify({ error: 'missing stop id' }), { status: 400, headers: CORS });
   }
   try {
     const json = await fetchEta(id);
-    return new Response(JSON.stringify(json), { status: 200, headers: CORS });
+    // 只有成功回應才給短快取；錯誤不快取，免得把一次失敗放大
+    return new Response(JSON.stringify(json), {
+      status: 200,
+      headers: { ...CORS, 'Cache-Control': 'public, max-age=15' },
+    });
   } catch (e) {
     return new Response(JSON.stringify({ error: 'ETA fetch failed: ' + (e && e.message) }), { status: 502, headers: CORS });
   }

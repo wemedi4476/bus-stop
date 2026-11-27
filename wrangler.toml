@@ -1,15 +1,30 @@
-# wrangler.toml — Cloudflare Pages 專案（Option C：靜態資料無資料庫）
-name = "bustop"
+# wrangler.toml — Cloudflare Pages 專案
+name = "bus"
 compatibility_date = "2024-11-01"
 
 # Pages 建置輸出目錄（靜態資產：HTML + data/*.json）
 pages_build_output_dir = "public"
 
 # 使用方式：
-#   1) 產生靜態資料   : npm run build-db && npm run export-static
-#   2) 本機測試        : npx wrangler pages dev public
-#                        （或本機 node server.js 跑 localhost:8080）
-#   3) 部署到 Pages    : npx wrangler pages deploy public --project-name=bustop
+#   1) 產生靜態資料   : bun run build-data
+#   2) 本機測試        : bun run dev:pages（= bunx wrangler pages dev public --ai AI）
+#   3) 部署到 Pages    : bunx wrangler pages deploy public --project-name=bus
 #
 # Pages Functions（functions/api/**）會自動部署，無需額外設定。
 # ETA 代理：functions/api/eta/[id].js（代理 data.gov.hk，無 D1/DB）。
+# AI 代理：functions/api/ai.js（Cloudflare Workers AI，見下方 [ai] binding）。
+
+# 預設 AI 模型（functions/api/ai.js 讀同一變數；改這裡即生效）
+# 個別請求若帶 model 仍可覆寫。
+# mistral-small-3.1-24b-instruct：免費層（10,000 Neurons/日）可用、繁中通順、128k context；
+# 實測 1.4 秒、64 output tokens、約 10 Neurons。
+# 註：推理型模型（如 glm-4.7-flash）會先吐 1000+ reasoning tokens，單次實測 56 秒，超過前端 15 秒逾時；
+#     qwen3-30b-a3b-fp8 已於 2026-11-20 deprecated；DeepSeek v4.x 需 Workers Paid。
+[vars]
+AI_MODEL = "@cf/mistralai/mistral-small-3.1-24b-instruct"
+
+# Workers AI binding：Functions 內用 context.env.AI.run(model, input)，毋須 API token。
+# 每個專案只允許一個 AI binding；本機開發一樣會連到你的帳號並產生用量費用。
+# （也可改在 dashboard：Settings > Bindings > Add > Workers AI，變數名 AI，之後重新部署）
+[ai]
+binding = "AI"

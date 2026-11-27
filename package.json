@@ -2,13 +2,15 @@
   "name": "bustop",
   "version": "1.0.0",
   "private": true,
-  "description": "KMB bus stop STOP ID lookup + realtime ETA, backed by a local SQLite preprocessed from data.gov.hk",
-  "type": "commonjs",
-  "scripts": {
-    "build-db": "node scripts/build-db.js",
-    "export-static": "node scripts/export-static.js",
-    "start": "node server.js",
-    "dev:pages": "wrangler pages dev public"
+  "description": "KMB bus stop lookup + realtime ETA, backed by static JSON preprocessed from data.gov.hk",
+  "engines": {
+    "node": ">=18"
   },
-  "dependencies": {}
+  "scripts": {
+    "build-data": "node scripts/build-static.js",
+    "build-fares": "node scripts/build-fares.js",
+    "dev:pages": "bunx wrangler pages dev public --ai AI",
+    "deploy": "node scripts/build-static.js && bunx wrangler pages deploy public --project-name=bus",
+    "test": "node --test"
+  }
 }

@@ -1,0 +1,34 @@
+# public/_headers — Cloudflare Pages 回應標頭（純交付層，完全不影響資料格式）
+#
+# 目的：讓回訪者不必對 data/*.json 發那一次條件請求（304），省下每次導覽的一個 RTT；
+#       並補上基本安全標頭（不可嵌入、不 sniff、不洩 referrer、關掉不需要的感測器）。
+#
+# 為何不是「縮小資料」：
+#   正式站實測回的是 brotli（stops.json 261 KB、routes_full.json 167 KB，而非 gzip 的
+#   663 / 471 KB），且帶 ETag —— 回訪只發 304、無 body，資料本身不會重下。
+#   因此分片、改格式、雜湊檔名都拿不到可觀收益；剩下的只有那個 304 往返。
+#
+# HTML 刻意不設 Cache-Control：維持平台預設 max-age=0, must-revalidate，確保新部署與其引用的頁面立即生效。
+# 長快取只給資料檔；副作用是資料更新後回訪者最多 1 小時才看到（站表／站序幾乎不變）。
+#
+# 本機以 `wrangler pages dev` 驗證（多次、含全新實例）：本規則生效、整體取代平台預設值
+# （不再有 must-revalidate）、條件請求得無 body 的 304、/app.js 與 HTML 不受影響。
+#
+# 部署後仍請驗證（miniflare 沒有 CDN 層，且社群有 Cache-Control 被平台覆蓋的報告）：
+#   curl.exe -sSI https://<your-domain>/data/stops.json
+# 期望看到 max-age=3600 與 X-Content-Type-Options: nosniff。
+# 若 Cache-Control 仍為 max-age=0，備選依序為：
+#   1) 在規則內改用 `! Cache-Control` 先移除平台預設標頭再設定；
+#   2) 改以內容雜湊檔名（例如 stops.<hash>.json）區分版本。
+#
+# 註：沒有加 CSP —— 頁面用 CDN 的 Tailwind（runtime JIT）與 Alpine（需要 'unsafe-eval'），
+# 隨便寫一條 CSP 只會容易弄壞頁面；真要收緊，先把 Tailwind／Alpine 改成自建資產再談。
+
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: geolocation=(), microphone=(), camera=(), payment=()
+
+/data/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
